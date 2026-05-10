@@ -1,0 +1,256 @@
+// Master Control Platform — multi-tenant schema
+// All tenant-scoped tables include `tenantId` and a composite index.
+// Row-Level Security policies (added via migration SQL) enforce isolation in prod.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────── Tenants (websites / brands) ─────────
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique
+  name      String
+  domain    String?  @unique
+  status    TenantStatus @default(ACTIVE)
+  plan      String   @default("free")
+  theme     Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  products    Product[]
+  categories  Category[]
+  orders      Order[]
+  memberships Membership[]
+  apiTokens   ApiToken[]
+
+  @@map("tenants")
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+// ───────── Users (cross-tenant identities) ─────────
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String?    @unique  // null for phone-only signups
+  phone        String?    @unique  // null for email-only signups
+  passwordHash String?             // null for OTP-only users
+  name         String?
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  memberships Membership[]
+  orders      Order[]
+  sessions    Session[]
+
+  @@map("users")
+}
+
+// OTP codes for email/phone verification (dev: stored as plaintext; prod: hash before storing)
+model VerificationCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  identifier String    // normalized email or E.164 phone number
+  code       String
+  expiresAt  DateTime
+  usedAt     DateTime?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([identifier])
+  @@map("verification_codes")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model Membership {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tenantId  String   @db.Uuid
+  role      Role     @default(CUSTOMER)
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId])
+  @@index([tenantId])
+  @@map("memberships")
+}
+
+enum Role {
+  SUPERADMIN
+  ADMIN
+  STAFF
+  CUSTOMER
+}
+
+model Session {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  refreshHash String   @unique
+  ip          String?
+  userAgent   String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// ───────── Catalog ─────────
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  slug        String
+  name        String
+  // Marketing fields used by the storefront homepage cards
+  tagline     String?                       // short one-liner under the title
+  description String?                       // longer prose for the category hero
+  coverImage  String?                       // hero/card background image URL
+  accent      String?                       // optional category-specific accent color (#RRGGBB)
+  // Cross-frontend architecture:
+  //   When set, the storefront treats this category as its own website
+  //   and links the category card to this URL. When null, falls back to
+  //   the in-app /category/:slug route.
+  siteUrl     String?
+  parentId    String?  @db.Uuid
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+  @@map("categories")
+}
+
+model Product {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  slug            String
+  name            String
+  description     String   @default("")
+  // money is integer cents, never float
+  priceCents      Int
+  compareAtCents  Int?
+  currency        String   @default("INR")
+  // images: [{url, alt, width?, height?}]
+  images          Json     @default("[]")
+  status          ProductStatus @default(ACTIVE)
+  inventory       Int      @default(0)
+  attributes      Json     @default("{}")
+  categoryId      String?  @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  items    OrderItem[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, status])
+  @@index([tenantId, categoryId])
+  @@map("products")
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+// ───────── Orders ─────────
+model Order {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  userId        String?  @db.Uuid
+  status        OrderStatus @default(PENDING)
+  subtotalCents Int
+  totalCents    Int
+  currency      String   @default("INR")
+  shipping      Json     @default("{}")
+  billing       Json     @default("{}")
+  paymentRef    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items  OrderItem[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@map("orders")
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FULFILLED
+  CANCELLED
+  REFUNDED
+}
+
+model OrderItem {
+  id             String @id @default(uuid()) @db.Uuid
+  orderId        String @db.Uuid
+  productId      String @db.Uuid
+  qty            Int
+  unitPriceCents Int
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+// ───────── Tokens, audit, events ─────────
+model ApiToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  hash      String   @unique
+  scopes    String[] @default([])
+  lastUsed  DateTime?
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("api_tokens")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String?  @db.Uuid
+  actorId   String?  @db.Uuid
+  action    String
+  target    String
+  diff      Json     @default("{}")
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@map("audit_logs")
+}

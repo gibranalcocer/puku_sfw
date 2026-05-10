@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: puku_v3_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-puku}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-puku}
+      POSTGRES_DB: ${POSTGRES_DB:-puku}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - puku_v3_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-puku} -d ${POSTGRES_DB:-puku}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: puku_v3_redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    volumes:
+      - puku_v3_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  puku_v3_pg_data:
+  puku_v3_redis_data:

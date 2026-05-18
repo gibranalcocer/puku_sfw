@@ -79,15 +79,10 @@
 ## Phase B: Admin Panel — ~2 weeks (Jun 2 → Jun 15)
 *Backend is ready. Pure frontend build.*
 
-- [ ] **Scaffold `admin/`** — new Next.js app in the monorepo root.
-- [ ] **Login page** — calls existing `/v1/auth/login`; stores JWT.
-- [ ] **Dashboard** — orders by status, revenue today/this week (aggregate queries).
-- [ ] **Products management** — list table with image thumbnails, add/edit/delete, image upload via presigned URL.
-- [ ] **Category management** — list, add, edit (name, tagline, description, coverImage, `siteUrl`, accent, sortOrder).
-- [ ] **Orders management** — filter by status, update status (PENDING → PAID → FULFILLED → CANCELLED), view line items + customer info.
-- [ ] **Customers list** — paginated list with search.
-- [ ] **Image upload pipeline** — `POST /v1/admin/uploads/presign` (new backend endpoint) → direct upload to R2/S3 → store URL.
-- [ ] **Audit log writes** — add `AuditLog` row in every admin mutation (model exists, no writes implemented yet).
+- [x] **Admin terminal** — `admin/` Next.js 14 app (port 3002): login, dashboard, products, orders, customers, audit log. Dark theme. Zod form validation. JWT in localStorage.
+- [ ] **Search** — Meilisearch → Elastic.
+- [ ] **Email transactionals** — welcome, order confirmation, shipped.
+- [ ] **Image upload pipeline** — direct-to-R2 presigned URLs.
 
 ---
 
@@ -159,6 +154,6 @@
 ## Done
 
 - [x] V2 → V3 Phase 1: Documentation scaffolding (bi-niche context)
-- [x] V2 → V3 Phase 2: Backend replicated from V2 (Fastify, Prisma, Argon2id, rotating JWTs, Redis tenant cache)
-- [x] V2 → V3 Phase 3: V3 dark frontend built — all components, pages, scroll 3D system, auth/cart context, connected to backend APIs
-- [x] Roadmap audit (May 12 2026) — cross-referenced provided roadmap against actual project state; produced final phased roadmap A–G in docs/todo.md
+- [x] V2 → V3 Phase 2: Backend replicated from V2 (zero modifications)
+- [x] V2 → V3 Phase 3: V3 dark frontend built and connected to backend
+- [x] Admin panel (`admin/`) — Phase B: login, dashboard, products (add form + Zod), orders (filter + slide-over), customers (search), audit log

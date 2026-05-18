@@ -21,7 +21,8 @@
 │   └── todo.md           ← Pending work, future plans
 ├── images/               ← Repo-level images (README hero, etc.)
 ├── backend/              ← Master API — replicated from V2 (Fastify + Prisma + PostgreSQL + Redis)
-└── frontend/             ← V3 storefront (Next.js 14, dark bi-niche theme, background video)
+├── frontend/             ← V3 storefront (Next.js 14, dark bi-niche theme, background video)
+└── admin/                ← Staff admin panel (Next.js 14, dark theme, port 3002)
 ```
 
 ---
@@ -109,6 +110,50 @@ frontend/
         ├── api.ts        ← Typed fetch wrappers; injects X-Tenant-Slug
         ├── sites.ts      ← Bi-niche routing config (nicheHref, isExternalSite)
         └── logger.ts     ← Debug logger gated on NEXT_PUBLIC_DEBUG_MODE
+```
+
+---
+
+---
+
+## Admin (`admin/`)
+
+**Staff-only panel.** Dark theme, JWT auth via localStorage, consumes backend admin API. Runs on port 3002.
+
+```
+admin/
+├── .env.example          ← NEXT_PUBLIC_API_URL, NEXT_PUBLIC_DEBUG_MODE
+├── package.json          ← Same deps as frontend; adds zod; port 3002
+├── tsconfig.json
+├── next.config.js
+├── postcss.config.js
+├── tailwind.config.ts    ← Same design tokens as frontend (night/charcoal/gold palette)
+└── src/
+    ├── app/              ← Next.js 14 App Router
+    │   ├── layout.tsx    ← Root layout: Inter font, AdminAuthProvider
+    │   ├── globals.css   ← Dark base styles
+    │   ├── login/
+    │   │   └── page.tsx  ← Email+password login; stores JWT in localStorage
+    │   └── (protected)/  ← Route group; all routes guarded by AdminShell
+    │       ├── layout.tsx        ← Wraps children with AdminShell
+    │       ├── dashboard/page.tsx ← Stat cards + recent orders table
+    │       ├── products/page.tsx  ← Product table + slide-over add form (Zod validation)
+    │       ├── orders/page.tsx    ← Orders table + status filter tabs + detail slide-over
+    │       ├── customers/page.tsx ← Customers table + client-side search
+    │       └── audit/page.tsx     ← Read-only audit log table
+    ├── components/
+    │   ├── AdminShell.tsx    ← Auth guard: redirect/spinner/render Sidebar+children
+    │   ├── Sidebar.tsx       ← Dark collapsible nav; gold left-border on active item
+    │   ├── SlideOver.tsx     ← Right-side panel (Framer Motion, Escape to close)
+    │   ├── StatCard.tsx      ← Dashboard metric card
+    │   └── StatusBadge.tsx   ← Colour-coded order/product status pill
+    ├── context/
+    │   └── AdminAuthContext.tsx ← user, tenantId, isLoading, logout(); validates /v1/admin/me on mount
+    └── lib/
+        ├── api.ts     ← Typed fetch wrapper; injects Authorization + X-Tenant-Slug; 401 → /login
+        ├── auth.ts    ← getToken(), setTokens(), clearTokens(), isLoggedIn()
+        ├── format.ts  ← formatMoney(), formatDate(), statusColor(), slugify()
+        └── logger.ts  ← Debug logger gated on NEXT_PUBLIC_DEBUG_MODE
 ```
 
 ---

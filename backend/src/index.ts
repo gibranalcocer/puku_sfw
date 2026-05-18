@@ -56,7 +56,8 @@ async function buildServer() {
     reply.header("X-Request-Id", id);
   });
 
-  // Routes
+  // Routes — webhooks first so its raw-body parser is scoped before anything else
+  await app.register(webhookRoutes);
   await app.register(healthRoutes);
   await app.register(authRoutes);
   await app.register(storefrontRoutes);

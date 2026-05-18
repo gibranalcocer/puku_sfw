@@ -30,6 +30,8 @@ async function CategoryContent({ slug }: { slug: string }) {
 
   return (
     <>
+      {isNSFW && <AgeGateWrapper />}
+
       {/* ── Hero ──────────────────────────────────────────────────── */}
       <section className="relative overflow-hidden" style={{ minHeight: "min(60vh, 520px)" }}>
 

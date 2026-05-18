@@ -52,7 +52,7 @@ backend/
     └── modules/          ← One file per feature area; each registers its own routes
         ├── health.ts     ← `/health`, `/health/ready` (DB + Redis probes)
         ├── auth.ts       ← `/v1/auth/{register,login,refresh,logout,send-code,verify-code}`
-        ├── storefront.ts ← `/v1/storefront/{tenant,categories,products,cart,orders,checkout}`
+        ├── storefront.ts ← `/v1/storefront/{tenant,categories,products,checkout,orders/me}`
         ├── admin.ts      ← `/v1/admin/{tenants,me,...}` (RBAC-gated)
         └── webhooks.ts   ← `/v1/webhooks/stripe` — raw-body Stripe event handler
 ```
@@ -78,12 +78,12 @@ frontend/
     │   ├── not-found.tsx
     │   ├── about/        ← Studio story
     │   ├── contact/      ← Contact info
-    │   ├── cart/         ← Cart UI placeholder
-    │   ├── category/[slug]/  ← Niche/category detail (in-app fallback)
-    │   ├── product/[slug]/   ← Product detail
-    │   ├── account/      ← Auth-guarded order history list
-    │   ├── order/[id]/   ← Order detail (status, items, shipping address)
-    │   └── checkout/     ← 3-step checkout (shipping → summary → payment placeholder)
+    │   ├── cart/             ← Cart page (CartContent.tsx client component; qty stepper, remove, subtotal)
+    │   ├── checkout/         ← Two-step checkout: shipping form → Stripe Elements (CheckoutContent.tsx)
+    │   ├── orders/[id]/confirmed/ ← Post-payment confirmation page
+    │   ├── account/          ← Authenticated account + order history (AccountContent.tsx)
+    │   ├── category/[slug]/  ← Niche/category detail (in-app fallback); AgeGateWrapper on NSFW slugs
+    │   └── product/[slug]/   ← Product detail
     ├── components/       ← Reusable UI
     │   ├── Header.tsx        ← Dark floating pill nav; auto-hide on scroll; opens CartDrawer on cart icon
     │   ├── CartDrawer.tsx    ← Framer Motion right-side slide-over; qty stepper; Checkout CTA

@@ -59,13 +59,12 @@ Public-but-tenant-scoped. All routes require the `X-Tenant-Slug` header (or a ma
 | GET | `/v1/storefront/categories/:slug` | – | Returns a single category including `siteUrl`. | 🟢 |
 | GET | `/v1/storefront/products` | – | Query params: `category` (slug), `q`, `cursor`, `limit` (default 24, max 60). Returns `{ items, nextCursor }`. | 🟢 |
 | GET | `/v1/storefront/products/:slug` | – | Returns full product detail incl. description and attributes. | 🟢 |
-| POST | `/v1/storefront/cart` | optional | Add item to (or create) a cart. Body: `{ productId: uuid, qty: int }`. Guest carts tracked via `puku_cart` httpOnly cookie; merge happens on first authenticated call. Returns full cart payload `{ id, currency, expiresAt, items[] }`. | 🟢 |
-| GET | `/v1/storefront/cart` | optional | Read the current cart. Returns `{ id, currency, items[] }` (or `{ id: null, items: [] }` if none). Also triggers guest→auth merge if both cookie and bearer are present. | 🟢 |
-| PUT | `/v1/storefront/cart/items/:productId` | optional | Body: `{ qty: int }`. Update quantity for a line item. `qty=0` removes the item. Returns updated cart payload. | 🟢 |
-| DELETE | `/v1/storefront/cart/items/:productId` | optional | Remove a line item. Returns `204`. | 🟢 |
-| GET | `/v1/storefront/orders/me` | bearer | Returns the authenticated user's past orders for this tenant. Query: `cursor`, `limit` (default 20, max 50). Returns `{ items, nextCursor }`. | 🟢 |
-| GET | `/v1/storefront/orders/:id` | bearer | Returns full detail for a single order owned by the authenticated user. Includes `items[]`, `shipping`, `billing`, `paymentRef`. Returns 404 if not found or not owned by the caller. | 🟢 |
-| POST | `/v1/storefront/checkout` | bearer | Body: `{ shipping: ShippingAddress }`. Validates cart is non-empty, creates a `PENDING` `Order` + `OrderItem` rows from the active cart, clears the cart. Returns `{ orderId, totalCents, currency }`. TODO: create Stripe PaymentIntent and return `clientSecret` once keys are configured. | 🟢 |
+| POST | `/v1/storefront/cart` | optional | Add item to (or create) a cart. Body: `{ productId, qty }`. | 🔴 |
+| GET | `/v1/storefront/cart` | optional | Read the current cart. | 🔴 |
+| PUT | `/v1/storefront/cart/items/:productId` | optional | Update quantity. | 🔴 |
+| DELETE | `/v1/storefront/cart/items/:productId` | optional | Remove item. | 🔴 |
+| POST | `/v1/storefront/checkout` | required | Creates a Stripe PaymentIntent and a `PENDING` order. Body: `{ items: [{productId, qty}], shipping: {name, line1, line2?, city, state, postalCode, country} }`. Returns `{ orderId, clientSecret }`. | 🟢 |
+| GET | `/v1/storefront/orders/me` | required | Returns `{ items: Order[] }` — all orders for the authenticated user scoped to the current tenant, newest first. | 🟢 |
 
 ---
 
@@ -93,7 +92,7 @@ SUPERADMIN can override with `?tenantId=<uuid>`.
 
 | Method | Path | Auth | Notes | Status |
 |---|---|---|---|---|
-| POST | `/v1/webhooks/stripe` | signed | Stripe event handler — source of truth for payment status. Raw body (`Buffer`), `stripe-signature` header verification via `STRIPE_WEBHOOK_SECRET`. Handles `payment_intent.succeeded` (marks order `PAID`) and `payment_intent.payment_failed`. Returns 503 if Stripe env vars are not set. | 🟢 |
+| POST | `/v1/webhooks/stripe` | signed | Stripe event handler — source of truth for payment status. Raw body, HMAC signature verification via `STRIPE_WEBHOOK_SECRET`. On `payment_intent.succeeded`: sets order to PAID, decrements inventory, writes AuditLog — all in a transaction. Idempotent (skips already-PAID orders). | 🟢 |
 
 ---
 

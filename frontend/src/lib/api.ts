@@ -50,6 +50,41 @@ export type Tenant = {
   theme: { tagline?: string; primary?: string; accent?: string; background?: string; font?: string };
 };
 
+export type OrderStatus = "PENDING" | "PAID" | "FULFILLED" | "CANCELLED" | "REFUNDED";
+
+export type OrderItem = {
+  id: string;
+  qty: number;
+  unitPriceCents: number;
+  product: { id: string; slug: string; name: string; images: ProductImage[] };
+};
+
+export type Order = {
+  id: string;
+  status: OrderStatus;
+  subtotalCents: number;
+  totalCents: number;
+  currency: string;
+  shipping: Record<string, string>;
+  createdAt: string;
+  items: OrderItem[];
+};
+
+export type CheckoutPayload = {
+  items: { productId: string; qty: number }[];
+  shipping: {
+    name: string;
+    line1: string;
+    line2?: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    country: string;
+  };
+};
+
+export type CheckoutResponse = { orderId: string; clientSecret: string };
+
 type FetchOpts = { revalidate?: number; cache?: RequestCache };
 
 async function api<T>(path: string, opts: FetchOpts = {}): Promise<T> {
@@ -276,3 +311,35 @@ export function formatMoney(cents: number, currency: string) {
     return `${currency} ${(cents / 100).toFixed(0)}`;
   }
 }
+
+// ─────────────────────────────────────────────────────────────────
+// Authenticated helpers — client-side only (need accessToken)
+// ─────────────────────────────────────────────────────────────────
+
+async function authedFetch<T>(
+  path: string,
+  accessToken: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Tenant-Slug": TENANT_SLUG,
+      Authorization: `Bearer ${accessToken}`,
+      ...(init.headers as Record<string, string> | undefined),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error((data as { error?: { message?: string } }).error?.message ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const authedPost = <T>(path: string, body: unknown, accessToken: string) =>
+  authedFetch<T>(path, accessToken, { method: "POST", body: JSON.stringify(body) });
+
+export const authedGet = <T>(path: string, accessToken: string) =>
+  authedFetch<T>(path, accessToken);

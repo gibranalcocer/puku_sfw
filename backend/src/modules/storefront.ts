@@ -2,12 +2,25 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { resolveTenant } from "../middleware/tenant.js";
+import { badRequest, notFound } from "../lib/errors.js";
 import { requireAuth } from "../middleware/auth.js";
-import { verifyAccessToken } from "../lib/tokens.js";
-import { notFound, badRequest } from "../lib/errors.js";
+import { stripe } from "../lib/stripe.js";
 import { debugLog } from "../lib/logger.js";
 
-// ─── Schemas ──────────────────────────────────────────────────────────────────
+const CheckoutBody = z.object({
+  items: z
+    .array(z.object({ productId: z.string().uuid(), qty: z.number().int().min(1) }))
+    .min(1),
+  shipping: z.object({
+    name: z.string().min(1).max(120),
+    line1: z.string().min(1).max(200),
+    line2: z.string().max(200).optional(),
+    city: z.string().min(1).max(100),
+    state: z.string().min(1).max(100),
+    postalCode: z.string().min(1).max(20),
+    country: z.string().length(2),
+  }),
+});
 
 const ListQuery = z.object({
   category: z.string().optional(),
@@ -525,5 +538,95 @@ export default async function storefrontRoutes(app: FastifyInstance) {
       shipping: shippingJson && typeof shippingJson.name === "string" ? shippingJson : null,
       billing: billingJson && Object.keys(billingJson).length > 0 ? billingJson : null,
     };
+  });
+
+  // ── Checkout ──────────────────────────────────────────────────────────────
+
+  app.post("/v1/storefront/checkout", async (req, reply) => {
+    requireAuth(req);
+    const body = CheckoutBody.parse(req.body);
+    debugLog("checkout", "attempt", { userId: req.auth!.sub, itemCount: body.items.length });
+
+    const productIds = body.items.map((i) => i.productId);
+    const products = await prisma.product.findMany({
+      where: { id: { in: productIds }, tenantId: req.tenantId!, status: "ACTIVE" },
+      select: { id: true, name: true, priceCents: true, currency: true, inventory: true },
+    });
+
+    for (const item of body.items) {
+      const product = products.find((p) => p.id === item.productId);
+      if (!product) throw notFound(`Product ${item.productId} not found or unavailable`);
+      if (product.inventory < item.qty)
+        throw badRequest(`Insufficient inventory for "${product.name}"`);
+    }
+
+    const subtotalCents = body.items.reduce((sum, item) => {
+      const p = products.find((p) => p.id === item.productId)!;
+      return sum + p.priceCents * item.qty;
+    }, 0);
+    const totalCents = subtotalCents;
+    const currency = products[0]!.currency.toLowerCase();
+
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: totalCents,
+      currency,
+      metadata: { userId: req.auth!.sub, tenantId: req.tenantId! },
+    });
+
+    const order = await prisma.order.create({
+      data: {
+        tenantId: req.tenantId!,
+        userId: req.auth!.sub,
+        status: "PENDING",
+        subtotalCents,
+        totalCents,
+        currency: currency.toUpperCase(),
+        shipping: body.shipping,
+        billing: {},
+        paymentRef: paymentIntent.id,
+        items: {
+          create: body.items.map((item) => ({
+            productId: item.productId,
+            qty: item.qty,
+            unitPriceCents: products.find((p) => p.id === item.productId)!.priceCents,
+          })),
+        },
+      },
+      select: { id: true },
+    });
+
+    debugLog("checkout", "order-created", { orderId: order.id, totalCents });
+    return reply.code(201).send({ orderId: order.id, clientSecret: paymentIntent.client_secret });
+  });
+
+  // ── Order history ──────────────────────────────────────────────────────────
+
+  app.get("/v1/storefront/orders/me", async (req) => {
+    requireAuth(req);
+    debugLog("orders/me", "fetch", { userId: req.auth!.sub });
+
+    const orders = await prisma.order.findMany({
+      where: { tenantId: req.tenantId!, userId: req.auth!.sub },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        status: true,
+        subtotalCents: true,
+        totalCents: true,
+        currency: true,
+        shipping: true,
+        createdAt: true,
+        items: {
+          select: {
+            id: true,
+            qty: true,
+            unitPriceCents: true,
+            product: { select: { id: true, slug: true, name: true, images: true } },
+          },
+        },
+      },
+    });
+
+    return { items: orders };
   });
 }

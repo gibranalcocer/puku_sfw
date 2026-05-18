@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ProductCard from "@/components/ProductCard";
 import Reveal from "@/components/Reveal";
+import AgeGateWrapper from "./AgeGateWrapper";
 import { getCategory, getProducts } from "@/lib/api";
 import { logger } from "@/lib/logger";
 
@@ -14,22 +15,21 @@ interface Props {
 
 const NSFW_SLUGS = new Set(["nsfw", "adult", "nsfw-prints", "adult-prints", "3d-models"]);
 
-export default async function CategoryPage({ params }: Props) {
+async function CategoryContent({ slug }: { slug: string }) {
   const [category, { items: products }] = await Promise.all([
-    getCategory(params.slug).catch(() => null),
-    getProducts({ category: params.slug, limit: 60 }),
+    getCategory(slug).catch(() => null),
+    getProducts({ category: slug, limit: 60 }),
   ]);
 
-  if (!category) notFound();
+  if (!category) return notFound();
 
-  logger.debug("category", "page-render", { slug: params.slug });
+  logger.debug("category", "page-render", { slug });
 
   const isNSFW = NSFW_SLUGS.has(category.slug);
   const accent = isNSFW ? "#9b6bae" : "#c9a84c";
 
   return (
     <>
-
       {/* ── Hero ──────────────────────────────────────────────────── */}
       <section className="relative overflow-hidden" style={{ minHeight: "min(60vh, 520px)" }}>
 
@@ -91,7 +91,6 @@ export default async function CategoryPage({ params }: Props) {
       {/* ── Products grid ─────────────────────────────────────────── */}
       <section className="bg-night pt-6 pb-28 px-6">
         <div className="max-w-7xl mx-auto">
-          {/* Count label */}
           {products.length > 0 && (
             <p className="text-mist text-xs tracking-wider uppercase mb-8 border-b border-iron pb-6">
               {products.length} {products.length === 1 ? "piece" : "pieces"}
@@ -115,4 +114,19 @@ export default async function CategoryPage({ params }: Props) {
       </section>
     </>
   );
+}
+
+export default async function CategoryPage({ params }: Props) {
+  // Determine if this is an NSFW category before fetching full data.
+  // AgeGateWrapper reads the consent cookie server-side; if missing, the
+  // CategoryContent subtree is never rendered (NSFW content stays on the server).
+  const isNSFW = NSFW_SLUGS.has(params.slug);
+
+  const content = <CategoryContent slug={params.slug} />;
+
+  if (isNSFW) {
+    return <AgeGateWrapper>{content}</AgeGateWrapper>;
+  }
+
+  return content;
 }

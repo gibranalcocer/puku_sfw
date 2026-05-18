@@ -59,15 +59,25 @@
 ## Now (next chunk of work post-migration)
 
 ### Backend
-- [ ] **Cart endpoints** — `POST /v1/storefront/cart`, `PUT /v1/storefront/cart/items/:productId`, `DELETE /v1/storefront/cart/items/:productId`.
-- [ ] **Checkout endpoint** — `POST /v1/storefront/checkout` creates a Stripe PaymentIntent.
-- [ ] **Stripe webhook** — `/v1/webhooks/stripe`.
-- [ ] **Audit log writes** for every admin mutation.
-- [ ] **Real Postgres migrations** for production.
+- [x] **Cart model** — `Cart` + `CartItem` added to schema, migration `20260512000000_add_cart` ready (apply when DB is running: `prisma migrate dev --name add-cart`).
+- [x] **Cart endpoints** — `POST /GET /PUT /DELETE /v1/storefront/cart` with guest cookie + auth bearer + merge-on-login.
+- [x] **Orders/me endpoint** — `GET /v1/storefront/orders/me` (bearer required, cursor-paginated).
+- [x] **Admin orders/customers/audit** — `GET /v1/admin/orders`, `GET /v1/admin/customers`, `GET /v1/admin/audit`.
+- [x] **Audit log writes** for every admin mutation (`tenant.create`, `product.create`).
+- [x] **Checkout endpoint** — `POST /v1/storefront/checkout` creates PENDING order from cart; returns `{ orderId, totalCents, currency }`. TODO comment marks where Stripe PaymentIntent creation goes.
+- [x] **Order detail endpoint** — `GET /v1/storefront/orders/:id` (bearer, user-scoped).
+- [x] **Stripe webhook scaffold** — `POST /v1/webhooks/stripe` in `backend/src/modules/webhooks.ts`; verifies `stripe-signature`; marks order PAID on `payment_intent.succeeded`. Gracefully returns 503 when `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` are not set.
+- [x] **Stripe package** — `stripe@^16` added to backend `package.json`; `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` added as optional fields in `env.ts`.
+- [ ] **Real Postgres migrations** for production (run `prisma migrate deploy` against live DB).
+- [ ] **Wire real Stripe PaymentIntent** — add `stripe.paymentIntents.create` in checkout, store `pi.id` as `paymentRef`, return `clientSecret` to frontend.
 
 ### Frontend
-- [ ] **Cart drawer / page** wired to cart endpoints.
-- [ ] **Age gate enforcement** — cookie-backed consent gate on NSFW category routes.
+- [x] **CartContext wired to backend** — optimistic local state + background API sync; merge triggered on login.
+- [x] **Age gate enforcement** — server-side cookie check in `AgeGateWrapper.tsx`; NSFW content never reaches client without consent.
+- [x] **Cart drawer** — `CartDrawer.tsx` Framer Motion slide-over with qty stepper, subtotal, Checkout CTA; triggered from Header cart icon.
+- [x] **Account page** — `app/account/page.tsx` auth-guarded order history list.
+- [x] **Order detail page** — `app/order/[id]/page.tsx` with status badge, line items, shipping address.
+- [x] **Checkout page** — `app/checkout/page.tsx` 3-step form (Zod shipping validation → order summary → payment placeholder).
 - [ ] **Hero video asset** — replace placeholder loop with real brand video.
 - [ ] **Search** — typed query → `/v1/storefront/products?q=...`.
 - [ ] **Product image swap** — real product photos in seed.ts.

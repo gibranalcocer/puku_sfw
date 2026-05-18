@@ -15,6 +15,9 @@
   - Niche 2 (NSFW): `X-Tenant-Slug: puku-nsfw`
 - Authenticated routes need `Authorization: Bearer <jwt>`.
 - Successful mutations return the created/updated resource; deletions return `204`.
+- Cart routes accept an **optional** bearer JWT. Without it, the guest cart is tracked
+  via an `httpOnly` cookie (`puku_cart`); the browser must send `credentials: "include"`.
+  On first authenticated request the guest cart is merged into the user's cart.
 
 Status legend in the right column:
 🟢 implemented &nbsp; 🟡 partial &nbsp; 🔴 planned (not yet built)
@@ -56,11 +59,13 @@ Public-but-tenant-scoped. All routes require the `X-Tenant-Slug` header (or a ma
 | GET | `/v1/storefront/categories/:slug` | – | Returns a single category including `siteUrl`. | 🟢 |
 | GET | `/v1/storefront/products` | – | Query params: `category` (slug), `q`, `cursor`, `limit` (default 24, max 60). Returns `{ items, nextCursor }`. | 🟢 |
 | GET | `/v1/storefront/products/:slug` | – | Returns full product detail incl. description and attributes. | 🟢 |
-| POST | `/v1/storefront/cart` | optional | Add item to (or create) a cart. Body: `{ productId, qty }`. | 🔴 |
-| GET | `/v1/storefront/cart` | optional | Read the current cart. | 🔴 |
-| PUT | `/v1/storefront/cart/items/:productId` | optional | Update quantity. | 🔴 |
-| DELETE | `/v1/storefront/cart/items/:productId` | optional | Remove item. | 🔴 |
-| POST | `/v1/storefront/checkout` | required | Creates a Stripe PaymentIntent and a `PENDING` order. Returns `{ orderId, clientSecret }`. | 🔴 |
+| POST | `/v1/storefront/cart` | optional | Add item to (or create) a cart. Body: `{ productId: uuid, qty: int }`. Guest carts tracked via `puku_cart` httpOnly cookie; merge happens on first authenticated call. Returns full cart payload `{ id, currency, expiresAt, items[] }`. | 🟢 |
+| GET | `/v1/storefront/cart` | optional | Read the current cart. Returns `{ id, currency, items[] }` (or `{ id: null, items: [] }` if none). Also triggers guest→auth merge if both cookie and bearer are present. | 🟢 |
+| PUT | `/v1/storefront/cart/items/:productId` | optional | Body: `{ qty: int }`. Update quantity for a line item. `qty=0` removes the item. Returns updated cart payload. | 🟢 |
+| DELETE | `/v1/storefront/cart/items/:productId` | optional | Remove a line item. Returns `204`. | 🟢 |
+| GET | `/v1/storefront/orders/me` | bearer | Returns the authenticated user's past orders for this tenant. Query: `cursor`, `limit` (default 20, max 50). Returns `{ items, nextCursor }`. | 🟢 |
+| GET | `/v1/storefront/orders/:id` | bearer | Returns full detail for a single order owned by the authenticated user. Includes `items[]`, `shipping`, `billing`, `paymentRef`. Returns 404 if not found or not owned by the caller. | 🟢 |
+| POST | `/v1/storefront/checkout` | bearer | Body: `{ shipping: ShippingAddress }`. Validates cart is non-empty, creates a `PENDING` `Order` + `OrderItem` rows from the active cart, clears the cart. Returns `{ orderId, totalCents, currency }`. TODO: create Stripe PaymentIntent and return `clientSecret` once keys are configured. | 🟢 |
 
 ---
 
@@ -68,16 +73,19 @@ Public-but-tenant-scoped. All routes require the `X-Tenant-Slug` header (or a ma
 
 Requires bearer JWT issued for an `ADMIN` or `SUPERADMIN` membership.
 
+For per-tenant endpoints the tenant is resolved from the `tid` claim in the JWT.
+SUPERADMIN can override with `?tenantId=<uuid>`.
+
 | Method | Path | Auth | Notes | Status |
 |---|---|---|---|---|
 | GET | `/v1/admin/me` | bearer | Returns the authenticated user + memberships (with tenant info). | 🟢 |
 | GET | `/v1/admin/tenants` | bearer | List all tenants (super-admin / cross-tenant view). | 🟢 |
-| POST | `/v1/admin/tenants` | bearer | Body: `{ slug, name, domain?, theme? }`. Creates a new tenant. | 🟢 |
+| POST | `/v1/admin/tenants` | bearer | Body: `{ slug, name, domain?, theme? }`. Creates a new tenant. Writes `tenant.create` AuditLog. | 🟢 |
 | GET | `/v1/admin/tenants/:id/products` | bearer | List products for a specific tenant. | 🟢 |
-| POST | `/v1/admin/tenants/:id/products` | bearer | Body: full Product create payload. Creates a product on that tenant. | 🟢 |
-| GET | `/v1/admin/orders` | bearer | List orders (with filters). | 🔴 |
-| GET | `/v1/admin/customers` | bearer | List customers (per-tenant). | 🔴 |
-| GET | `/v1/admin/audit` | bearer | Append-only audit log. | 🔴 |
+| POST | `/v1/admin/tenants/:id/products` | bearer | Body: full Product create payload. Creates a product on that tenant. Writes `product.create` AuditLog. | 🟢 |
+| GET | `/v1/admin/orders` | bearer | List orders for a tenant. Query: `tenantId?`, `status?`, `cursor`, `limit` (default 25, max 100). Returns `{ items, nextCursor }`. | 🟢 |
+| GET | `/v1/admin/customers` | bearer | List CUSTOMER-role memberships with user details. Query: `tenantId?`, `cursor`, `limit` (default 25, max 100). Returns `{ items, nextCursor }`. | 🟢 |
+| GET | `/v1/admin/audit` | bearer | Append-only audit log. Query: `tenantId?`, `cursor`, `limit` (default 50, max 100). Returns `{ items, nextCursor }`. | 🟢 |
 
 ---
 
@@ -85,7 +93,7 @@ Requires bearer JWT issued for an `ADMIN` or `SUPERADMIN` membership.
 
 | Method | Path | Auth | Notes | Status |
 |---|---|---|---|---|
-| POST | `/v1/webhooks/stripe` | signed | Stripe event handler — source of truth for payment status. Raw body, signature verification, idempotency keys. | 🔴 |
+| POST | `/v1/webhooks/stripe` | signed | Stripe event handler — source of truth for payment status. Raw body (`Buffer`), `stripe-signature` header verification via `STRIPE_WEBHOOK_SECRET`. Handles `payment_intent.succeeded` (marks order `PAID`) and `payment_intent.payment_failed`. Returns 503 if Stripe env vars are not set. | 🟢 |
 
 ---
 

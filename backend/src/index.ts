@@ -15,6 +15,7 @@ import healthRoutes from "./modules/health.js";
 import authRoutes from "./modules/auth.js";
 import storefrontRoutes from "./modules/storefront.js";
 import adminRoutes from "./modules/admin.js";
+import webhookRoutes from "./modules/webhooks.js";
 
 async function buildServer() {
   const app = Fastify({
@@ -60,6 +61,7 @@ async function buildServer() {
   await app.register(authRoutes);
   await app.register(storefrontRoutes);
   await app.register(adminRoutes);
+  await app.register(webhookRoutes);
 
   // Error mapping
   app.setErrorHandler((err, req, reply) => {

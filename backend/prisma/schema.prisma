@@ -28,6 +28,7 @@ model Tenant {
   orders      Order[]
   memberships Membership[]
   apiTokens   ApiToken[]
+  carts       Cart[]
 
   @@map("tenants")
 }
@@ -52,6 +53,7 @@ model User {
   memberships Membership[]
   orders      Order[]
   sessions    Session[]
+  carts       Cart[]
 
   @@map("users")
 }
@@ -163,9 +165,10 @@ model Product {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  items    OrderItem[]
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category  Category?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  items     OrderItem[]
+  cartItems CartItem[]
 
   @@unique([tenantId, slug])
   @@index([tenantId, status])
@@ -223,6 +226,43 @@ model OrderItem {
 
   @@index([orderId])
   @@map("order_items")
+}
+
+// ───────── Cart ─────────
+// Guest carts have userId=null; cartId tracked via httpOnly cookie.
+// Auth carts are claimed/merged on first authenticated request.
+// All carts expire after 30 days (hard-deleted by a future cleanup job).
+model Cart {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String?  @db.Uuid
+  currency  String   @default("INR")
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items  CartItem[]
+
+  @@index([tenantId])
+  @@index([userId, tenantId])
+  @@map("carts")
+}
+
+model CartItem {
+  id             String @id @default(uuid()) @db.Uuid
+  cartId         String @db.Uuid
+  productId      String @db.Uuid
+  qty            Int
+  unitPriceCents Int
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, productId])
+  @@index([cartId])
+  @@map("cart_items")
 }
 
 // ───────── Tokens, audit, events ─────────

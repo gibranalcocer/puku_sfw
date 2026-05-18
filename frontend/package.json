@@ -14,7 +14,8 @@
     "framer-motion": "11.3.19",
     "next": "14.2.15",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "zod": "3.23.8"
   },
   "devDependencies": {
     "@types/node": "20.14.10",

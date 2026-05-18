@@ -93,6 +93,177 @@ export const getProducts = (params: { category?: string; limit?: number; q?: str
 export const getProduct = (slug: string) =>
   api<Product>(`/v1/storefront/products/${encodeURIComponent(slug)}`, { revalidate: 30 });
 
+// ─────────────────────────────────────────────────────────────────
+// Cart — client-side API calls (credentials: "include" for cookie-based guest carts)
+// ─────────────────────────────────────────────────────────────────
+
+export type CartItemResponse = {
+  id: string;
+  productId: string;
+  qty: number;
+  unitPriceCents: number;
+  product: { slug: string; name: string; images: ProductImage[] };
+};
+
+export type CartResponse = {
+  id: string | null;
+  currency: string;
+  expiresAt?: string;
+  items: CartItemResponse[];
+};
+
+function cartHeaders(accessToken?: string | null): HeadersInit {
+  const h: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Tenant-Slug": TENANT_SLUG,
+  };
+  if (accessToken) h["Authorization"] = `Bearer ${accessToken}`;
+  return h;
+}
+
+export async function apiGetCart(accessToken?: string | null): Promise<CartResponse> {
+  const res = await fetch(`${API_URL}/v1/storefront/cart`, {
+    headers: cartHeaders(accessToken),
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Cart fetch failed: ${res.status}`);
+  return res.json();
+}
+
+export async function apiAddToCart(
+  productId: string,
+  qty: number,
+  accessToken?: string | null,
+): Promise<CartResponse> {
+  const res = await fetch(`${API_URL}/v1/storefront/cart`, {
+    method: "POST",
+    headers: cartHeaders(accessToken),
+    credentials: "include",
+    body: JSON.stringify({ productId, qty }),
+  });
+  if (!res.ok) throw new Error(`Add to cart failed: ${res.status}`);
+  return res.json();
+}
+
+export async function apiUpdateCartQty(
+  productId: string,
+  qty: number,
+  accessToken?: string | null,
+): Promise<CartResponse> {
+  const res = await fetch(`${API_URL}/v1/storefront/cart/items/${encodeURIComponent(productId)}`, {
+    method: "PUT",
+    headers: cartHeaders(accessToken),
+    credentials: "include",
+    body: JSON.stringify({ qty }),
+  });
+  if (!res.ok) throw new Error(`Update cart qty failed: ${res.status}`);
+  return res.json();
+}
+
+export async function apiRemoveFromCart(
+  productId: string,
+  accessToken?: string | null,
+): Promise<void> {
+  await fetch(`${API_URL}/v1/storefront/cart/items/${encodeURIComponent(productId)}`, {
+    method: "DELETE",
+    headers: cartHeaders(accessToken),
+    credentials: "include",
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Orders — authenticated client-side fetches
+// ─────────────────────────────────────────────────────────────────
+
+export type OrderItem = {
+  id: string;
+  qty: number;
+  unitPriceCents: number;
+  product: { name: string; slug: string; images: ProductImage[] };
+};
+
+export type Order = {
+  id: string;
+  status: "PENDING" | "PAID" | "FULFILLED" | "CANCELLED" | "REFUNDED";
+  subtotalCents: number;
+  totalCents: number;
+  currency: string;
+  createdAt: string;
+  items: OrderItem[];
+};
+
+export type ShippingAddress = {
+  name: string;
+  addressLine1: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  phone: string;
+};
+
+export type OrderDetail = Order & {
+  shipping: ShippingAddress | null;
+  billing: Record<string, unknown> | null;
+  paymentRef: string | null;
+};
+
+export type CheckoutResult = {
+  orderId: string;
+  totalCents: number;
+  currency: string;
+};
+
+function authedHeaders(accessToken: string): HeadersInit {
+  return {
+    "Content-Type": "application/json",
+    "X-Tenant-Slug": TENANT_SLUG,
+    Authorization: `Bearer ${accessToken}`,
+  };
+}
+
+export async function getMyOrders(
+  accessToken: string,
+  params: { cursor?: string; limit?: number } = {},
+): Promise<{ items: Order[]; nextCursor: string | null }> {
+  const sp = new URLSearchParams();
+  if (params.cursor) sp.set("cursor", params.cursor);
+  if (params.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  const res = await fetch(
+    `${API_URL}/v1/storefront/orders/me${qs ? `?${qs}` : ""}`,
+    { headers: authedHeaders(accessToken), credentials: "include", cache: "no-store" },
+  );
+  if (!res.ok) throw new Error(`Orders fetch failed: ${res.status}`);
+  return res.json();
+}
+
+export async function getOrder(id: string, accessToken: string): Promise<OrderDetail> {
+  const res = await fetch(
+    `${API_URL}/v1/storefront/orders/${encodeURIComponent(id)}`,
+    { headers: authedHeaders(accessToken), credentials: "include", cache: "no-store" },
+  );
+  if (!res.ok) throw new Error(`Order fetch failed: ${res.status}`);
+  return res.json();
+}
+
+export async function apiCheckout(
+  shipping: ShippingAddress,
+  accessToken: string,
+): Promise<CheckoutResult> {
+  const res = await fetch(`${API_URL}/v1/storefront/checkout`, {
+    method: "POST",
+    headers: authedHeaders(accessToken),
+    credentials: "include",
+    body: JSON.stringify({ shipping }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as { error?: { message?: string } };
+    throw new Error(body?.error?.message ?? `Checkout failed: ${res.status}`);
+  }
+  return res.json();
+}
+
 export function formatMoney(cents: number, currency: string) {
   try {
     return new Intl.NumberFormat("en-IN", {

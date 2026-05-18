@@ -11,4 +11,5 @@ coverage
 .env.*.local
 .DS_Store
 .launcher
+*.sh
 .claude*

@@ -1,4 +1,4 @@
-# CLAUDE.md — Puku Prints V3 (Bi-Niche NSFW Platform)
+# CLAUDE.md — Puku Prints V4 testing (Bi-Niche NSFW Platform)
 
 > **Read this first.** It's the contract for any agent working on this repo.
 
